@@ -1,0 +1,6 @@
+{
+  "win_seconds": 30.0,
+  "stride_seconds": 15.0,
+  "warmup_seconds": 45.0,
+  "open_ear_percentile": 90
+}
