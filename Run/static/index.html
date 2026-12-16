@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver Monitoring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #0B0E13;
+    --panel: #10151F;
+    --line: #1C2230;
+    --ink: #E8EAED;
+    --muted: #9FB3C8;
+    --dim: #7E8CA0;
+    --faint: #65718A;
+    --alert: #34D399;
+    --watch: #FBBF24;
+    --drowsy: #F87171;
+    --idle: #64748B;
+    --state: var(--idle);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: Inter, system-ui, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column;
+  }
+  .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+
+  header {
+    display: flex; flex-wrap: wrap; gap: 16px;
+    align-items: center; justify-content: space-between;
+    padding: 16px 24px; border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+  .chip {
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--dim);
+    border: 1px solid #253044; border-radius: 4px; padding: 3px 7px;
+  }
+  .headmeta {
+    display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--idle); }
+  .live { display: inline-flex; align-items: center; gap: 7px; }
+
+  main {
+    flex: 1; display: flex; flex-wrap: wrap; gap: 20px;
+    padding: 20px 24px; align-content: flex-start;
+  }
+  .left { flex: 999 1 540px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .right { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
+  .feed {
+    position: relative; border-radius: 12px; overflow: hidden;
+    background: #111722; border: 2px solid var(--state);
+    aspect-ratio: 4 / 3; transition: border-color .3s;
+  }
+  .feed img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+
+  /* On a desktop the whole dashboard fits the window: the feed takes the
+     height that is left after the trace, instead of a 4:3 box tall enough
+     to push the trace off-screen. Below this width everything stacks and
+     the page scrolls normally. */
+  @media (min-width: 900px) and (min-height: 560px) {
+    body { height: 100vh; overflow: hidden; }
+    main { min-height: 0; overflow: hidden; align-content: stretch; }
+    .left { min-height: 0; }
+    /* the feed takes the height left over and derives its width from the
+       4:3 camera ratio, so the status border hugs the picture instead of
+       wrapping empty letterbox bars */
+    .feed { flex: 1; min-height: 0; width: auto; max-width: 100%; align-self: center; }
+    .right { overflow-y: auto; }
+  }
+  .tag {
+    font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 0.08em;
+    background: rgba(8,11,16,0.82); color: #C7D2E0; padding: 4px 8px; border-radius: 4px;
+  }
+  .tags-tl { position: absolute; left: 12px; top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .tags-br { position: absolute; right: 12px; bottom: 12px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .trace { padding: 12px 14px; }
+  .trace-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 8px; gap: 10px; flex-wrap: wrap;
+  }
+  .label { font-size: 11px; letter-spacing: 0.08em; color: var(--dim); font-weight: 600; }
+
+  .gauge-card { padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .state-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .state-word { font-size: 30px; font-weight: 700; letter-spacing: 0.02em; color: var(--state); }
+  .state-note { font-size: 13px; color: var(--muted); text-align: center; min-height: 19px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; }
+  .tile .k { font-size: 10px; letter-spacing: 0.09em; color: var(--dim); font-weight: 600; margin-bottom: 6px; }
+  .tile .v { font-family: 'IBM Plex Mono', monospace; font-size: 23px; font-weight: 600; }
+  .tile .s { font-size: 11px; color: var(--faint); margin-top: 2px; }
+
+  button.ghost {
+    background: transparent; border: 1px solid #253044; color: var(--muted);
+    border-radius: 6px; padding: 7px 12px; font: inherit; font-size: 12px; cursor: pointer;
+    min-height: 34px;
+  }
+  button.ghost:hover { border-color: #38445C; color: var(--ink); }
+  button.ghost[aria-pressed="true"] { border-color: #2F6B57; color: #A7E8CB; }
+  /* sound is on but the browser has not allowed audio yet */
+  button.ghost[aria-pressed="true"][title*="blocks audio"] { border-color: #8A6A1E; color: #FBBF24; }
+
+  /* a brief halo when the alert fires, so there is still a cue with sound off */
+  @keyframes alertPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(248,113,113,0.5); }
+    100% { box-shadow: 0 0 0 20px rgba(248,113,113,0); }
+  }
+  .feed.pulse { animation: alertPulse 900ms ease-out; }
+
+  /* escalated state: P(drowsy) at or above the critical threshold, alarm looping */
+  @keyframes criticalPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.6); }
+    50%      { box-shadow: 0 0 0 18px rgba(248,113,113,0); }
+  }
+  body.critical .feed { animation: criticalPulse 1s ease-out infinite; }
+  body.critical .state-word { letter-spacing: 0.04em; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .feed.pulse, body.critical .feed { animation: none; }
+    body.critical .feed { border-width: 4px; }
+  }
+
+  .banner {
+    display: none; padding: 12px 24px; font-size: 13px;
+    background: #2A1518; color: #FFD9D4; border-bottom: 1px solid #45242A;
+  }
+  .banner.show { display: block; }
+
+  @media (max-width: 720px) {
+    .state-word { font-size: 24px; }
+    main { padding: 16px; }
+    header { padding: 14px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="banner" id="banner" role="status"></div>
+
+<header>
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5EA2EF" stroke-width="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"></circle>
+      <path d="M3.5 12h17"></path>
+      <path d="M12 3.2c2.6 2.4 2.6 15.2 0 17.6-2.6-2.4-2.6-15.2 0-17.6z"></path>
+    </svg>
+    <h1>Driver Monitoring</h1>
+    <span class="chip" id="windowChip">30s window</span>
+    <span class="chip" id="modelChip">loading…</span>
+  </div>
+  <div class="headmeta">
+    <span class="live"><span class="dot" id="camDot"></span><span id="camText">connecting…</span></span>
+    <span id="fps">— fps</span>
+    <span id="clock">00:00:00</span>
+    <button class="ghost" id="sound" type="button" aria-pressed="false"
+            title="Chime when drowsiness is detected">Sound off</button>
+    <button class="ghost" id="recal" type="button">Recalibrate head pose</button>
+  </div>
+</header>
+
+<main>
+  <section class="left">
+    <div class="feed" id="feed">
+      <img id="video" src="/video_feed" alt="Live camera feed with face landmark overlay">
+      <div class="tags-tl">
+        <span class="tag" id="faceTag">NO FACE</span>
+        <span class="tag" id="fpsTag">— FPS</span>
+      </div>
+      <div class="tags-br"><span class="tag">MediaPipe · 478 pts</span></div>
+    </div>
+
+    <div class="card trace">
+      <div class="trace-head">
+        <span class="label">LAST 60 SECONDS</span>
+        <span class="mono" style="font-size:11px;color:var(--dim)" id="thrText">threshold —</span>
+      </div>
+      <svg viewBox="0 0 600 70" preserveAspectRatio="none" style="width:100%;height:64px;display:block"
+           role="img" aria-label="Drowsiness probability over the last 60 seconds">
+        <line id="thrLine" x1="0" y1="35" x2="600" y2="35" stroke="#4A5468" stroke-width="1" stroke-dasharray="5 4"></line>
+        <polyline id="tracePath" points="" fill="none" stroke="var(--state)" stroke-width="2.5" stroke-linejoin="round"></polyline>
+      </svg>
+    </div>
+  </section>
+
+  <aside class="right">
+    <div class="card gauge-card">
+      <svg viewBox="0 0 180 180" style="width:180px;max-width:100%;height:auto" role="img" aria-label="Drowsiness probability dial">
+        <circle cx="90" cy="90" r="70" fill="none" stroke="#1E2838" stroke-width="14"></circle>
+        <circle id="arc" cx="90" cy="90" r="70" fill="none" stroke="var(--state)" stroke-width="14"
+                stroke-linecap="round" stroke-dasharray="0 440" transform="rotate(-90 90 90)"></circle>
+        <text id="probText" x="90" y="86" text-anchor="middle" fill="#E8EAED"
+              font-family="'IBM Plex Mono', monospace" font-size="40" font-weight="600">—</text>
+        <text x="90" y="110" text-anchor="middle" fill="#7E8CA0"
+              font-family="Inter, sans-serif" font-size="12" letter-spacing="1">P(DROWSY)</text>
+      </svg>
+      <div class="state-row">
+        <span class="dot" id="stateDot" style="width:12px;height:12px;background:var(--state)"></span>
+        <span class="state-word" id="stateWord">WAITING</span>
+      </div>
+      <div class="state-note" id="stateNote">Starting the camera…</div>
+    </div>
+
+    <div class="tiles" id="tiles">
+      <div class="tile"><div class="k">EAR</div><div class="v" id="m-ear">—</div><div class="s">eye aspect ratio</div></div>
+      <div class="tile"><div class="k">PERCLOS</div><div class="v" id="m-perclos">—</div><div class="s">eyes closed, 45s</div></div>
+      <div class="tile"><div class="k">BLINK RATE</div><div class="v" id="m-blink">—</div><div class="s" id="s-blink">rolling</div></div>
+      <div class="tile"><div class="k">AVG BLINK</div><div class="v" id="m-dur">—</div><div class="s">duration</div></div>
+      <div class="tile"><div class="k">MAR</div><div class="v" id="m-mar">—</div><div class="s" id="s-mar">mouth opening</div></div>
+      <div class="tile"><div class="k">HEAD PITCH</div><div class="v" id="m-pitch">—</div><div class="s" id="s-pitch">from neutral</div></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var COLORS = { alert: "#34D399", watch: "#FBBF24", drowsy: "#F87171",
+                 waiting: "#64748B", no_face: "#64748B" };
+  var WORDS  = { alert: "ALERT", watch: "WATCH", drowsy: "DROWSY",
+                 waiting: "WAITING", no_face: "NO FACE" };
+  var R = 70, CIRC = 2 * Math.PI * R;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function setText(id, text) {
+    var el = $(id);
+    if (el && el.textContent !== text) { el.textContent = text; }
+  }
+  function fmtClock(s) {
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return [h, m, x].map(function (n) { return String(n).padStart(2, "0"); }).join(":");
+  }
+  function note(d) {
+    if (d.error) { return d.error; }
+    if (!d.face) { return "Looking for a face…"; }
+    if (d.calibrating) {
+      return "Calibrating head pose — look straight ahead (" +
+             Math.round((d.calibration_progress || 0) * 100) + "%)";
+    }
+    if (d.prob === null) {
+      return "Filling the " + Math.round(d.window_seconds) + "s window… (" +
+             Math.round((d.baseline_progress || 0) * 100) + "%)";
+    }
+    if (criticalActive) { return "Critical — pull over safely as soon as you can"; }
+    if (d.state === "drowsy") { return "Sustained eye closure — above threshold"; }
+    if (d.state === "watch")  { return "Closures lengthening — below threshold"; }
+    return "No sustained eye closure in this window";
+  }
+
+  function drawTrace(values, threshold) {
+    var path = $("tracePath");
+    if (!path) { return; }
+    if (!values || values.length < 2) { path.setAttribute("points", ""); return; }
+    var step = 600 / (values.length - 1);
+    var pts = values.map(function (v, i) {
+      var y = 70 - Math.max(0, Math.min(1, v)) * 70;
+      return (i * step).toFixed(1) + "," + y.toFixed(1);
+    });
+    path.setAttribute("points", pts.join(" "));
+    var ty = 70 - Math.max(0, Math.min(1, threshold)) * 70;
+    $("thrLine").setAttribute("y1", ty);
+    $("thrLine").setAttribute("y2", ty);
+  }
+
+  // ---- audible alert ----------------------------------------------------
+  // A soft two-note chime, synthesised so there is no audio file to ship.
+  // It fires when the state ENTERS drowsy, then repeats slowly while it
+  // stays there — scoring a window every few seconds would otherwise chime
+  // constantly.
+  var CHIME_REPEAT_SECONDS = 15;    // while the state stays drowsy
+  var CHIME_COOLDOWN_SECONDS = 4;   // never two chimes closer than this
+  // The alert sound. If the file is missing or will not decode, the page
+  // falls back to the synthesised chime, so the alert never goes silent.
+  var ALERT_SOUND_URL = "/static/alert.wav";
+  var ALERT_GAIN = 0.35;            // the supplied wav peaks near full scale;
+                                    // raise toward 1.0 for a louder alert
+
+  // Escalation: above ALARM_THRESHOLD a looping alarm replaces the single
+  // chime and keeps going until the probability falls back below
+  // ALARM_RELEASE. The release sits lower than the trigger on purpose —
+  // with one equal value, a probability sitting right on the line would
+  // switch the alarm on and off every time the model scores a window.
+  var ALARM_SOUND_URL = "/static/rep_alarm.wav";
+  var ALARM_THRESHOLD = 0.95;       // start the continuous alarm at or above this
+  var ALARM_RELEASE = 0.94;         // ...and stop it once it drops below this
+  var ALARM_GAIN = 0.45;
+  var ALARM_FADE = 0.12;            // seconds of fade in / out, so it never clicks
+  var audioCtx = null, soundOn = false, lastAlertAt = 0, wasDrowsy = false;
+  var audioBlocked = false;   // sound is on, but the browser has not allowed it yet
+
+  function prefRead() {
+    try { return localStorage.getItem("dms-sound") === "on"; } catch (e) { return false; }
+  }
+  function prefWrite(on) {
+    try { localStorage.setItem("dms-sound", on ? "on" : "off"); } catch (e) { /* private mode */ }
+  }
+
+  function makeContext() {
+    if (audioCtx) { return audioCtx; }
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) { audioCtx = new Ctx(); ensureSample(audioCtx); ensureAlarm(audioCtx); }
+    return audioCtx;
+  }
+
+  // The download starts as soon as the page loads, so the preview chime on
+  // the very first click is the real alert sound and not the fallback.
+  // Decoding needs an AudioContext, which only exists once sound is on —
+  // decodeAudioData works on a suspended context, so that is still fine.
+  var alertBuffer = null;
+  var alertBytes = fetch(ALERT_SOUND_URL, { cache: "force-cache" })
+    .then(function (r) {
+      if (!r.ok) { throw new Error("HTTP " + r.status); }
+      return r.arrayBuffer();
+    })
+    .catch(function () { return null; });      // missing file -> synth fallback
+
+  function ensureSample(ctx) {
+    if (alertBuffer || !ctx) { return Promise.resolve(alertBuffer); }
+    return alertBytes
+      .then(function (bytes) {
+        // decodeAudioData detaches the buffer, so decode a copy
+        return bytes ? ctx.decodeAudioData(bytes.slice(0)) : null;
+      })
+      .then(function (buf) { if (buf) { alertBuffer = buf; } return alertBuffer; })
+      .catch(function () { return null; });    // undecodable -> synth fallback
+  }
+
+  function playChime() {
+    var ctx = makeContext();
+    if (!ctx) { return; }
+    // Browsers keep the audio context suspended until the page has been
+    // interacted with. Scheduling notes into a suspended context would play
+    // them at some random later moment, so resume first and say so on the
+    // button — otherwise it reads "Sound on" while being silent.
+    if (ctx.state === "suspended") {
+      audioBlocked = true;
+      syncSoundButton();
+      ctx.resume().then(function () {
+        audioBlocked = false;
+        syncSoundButton();
+        if (ctx.state === "running") { emitChime(ctx); }
+      }).catch(function () { /* still blocked; the button already says so */ });
+      return;
+    }
+    if (audioBlocked) { audioBlocked = false; syncSoundButton(); }
+    emitChime(ctx);
+  }
+
+  function emitChime(ctx) {
+    if (alertBuffer) { emitSample(ctx); } else { emitSynth(ctx); }
+  }
+
+  // The supplied wav starts and stops at full amplitude, which clicks on
+  // most speakers, so it gets a few milliseconds of fade at each end and
+  // is played through a gain node rather than raw.
+  function emitSample(ctx) {
+    var src = ctx.createBufferSource();
+    var gain = ctx.createGain();
+    var t0 = ctx.currentTime;
+    var dur = alertBuffer.duration;
+    var fade = Math.min(0.012, dur / 4);
+    src.buffer = alertBuffer;
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(ALERT_GAIN, t0 + fade);
+    gain.gain.setValueAtTime(ALERT_GAIN, t0 + dur - fade);
+    gain.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(t0);
+  }
+
+  function emitSynth(ctx) {
+    var t0 = ctx.currentTime;
+    // G5 then C6 — a rising fourth, gentle rather than alarming
+    [[783.99, 0], [1046.50, 0.14]].forEach(function (note) {
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      var filter = ctx.createBiquadFilter();
+      osc.type = "sine";
+      osc.frequency.value = note[0];
+      filter.type = "lowpass";
+      filter.frequency.value = 2600;          // take the edge off the attack
+      var at = t0 + note[1];
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.18, at + 0.015);   // soft, no click
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.55);  // long tail
+      osc.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.6);
+    });
+  }
+
+  // ---- the escalated, looping alarm ------------------------------------
+  var alarmBuffer = null, alarmSource = null, alarmGain = null;
+  var alarmPlaying = false, alarmUnavailable = false, criticalActive = false;
+
+  var alarmBytes = fetch(ALARM_SOUND_URL, { cache: "force-cache" })
+    .then(function (r) {
+      if (!r.ok) { throw new Error("HTTP " + r.status); }
+      return r.arrayBuffer();
+    })
+    .catch(function () { alarmUnavailable = true; return null; });
+
+  function ensureAlarm(ctx) {
+    if (alarmBuffer || !ctx) { return Promise.resolve(alarmBuffer); }
+    return alarmBytes
+      .then(function (bytes) { return bytes ? ctx.decodeAudioData(bytes.slice(0)) : null; })
+      .then(function (buf) {
+        if (buf) { alarmBuffer = buf; } else { alarmUnavailable = true; }
+        return alarmBuffer;
+      })
+      .catch(function () { alarmUnavailable = true; return null; });
+  }
+
+  function startAlarm() {
+    if (alarmPlaying || !soundOn) { return; }
+    var ctx = makeContext();
+    if (!ctx) { return; }
+    if (ctx.state === "suspended") {
+      audioBlocked = true;
+      syncSoundButton();
+      ctx.resume().then(function () {
+        audioBlocked = false;
+        syncSoundButton();
+        if (criticalActive) { startAlarm(); }
+      }).catch(function () {});
+      return;
+    }
+    if (audioBlocked) { audioBlocked = false; syncSoundButton(); }
+    if (!alarmBuffer) {                       // still decoding — start when ready
+      ensureAlarm(ctx).then(function (buf) {
+        if (buf && criticalActive) { startAlarm(); }
+      });
+      return;
+    }
+    alarmSource = ctx.createBufferSource();
+    alarmGain = ctx.createGain();
+    alarmSource.buffer = alarmBuffer;
+    alarmSource.loop = true;                  // 30.00s file = 30 whole cycles, so the seam is clean
+    var t0 = ctx.currentTime;
+    alarmGain.gain.setValueAtTime(0.0001, t0);
+    alarmGain.gain.linearRampToValueAtTime(ALARM_GAIN, t0 + ALARM_FADE);
+    alarmSource.connect(alarmGain);
+    alarmGain.connect(ctx.destination);
+    alarmSource.start(t0);
+    alarmPlaying = true;
+  }
+
+  function stopAlarm() {
+    if (!alarmPlaying) { return; }
+    alarmPlaying = false;
+    var ctx = audioCtx, src = alarmSource, gain = alarmGain;
+    alarmSource = null;
+    alarmGain = null;
+    if (!ctx || !src || !gain) { return; }
+    try {
+      var t0 = ctx.currentTime;
+      gain.gain.cancelScheduledValues(t0);
+      gain.gain.setValueAtTime(gain.gain.value, t0);
+      gain.gain.linearRampToValueAtTime(0.0001, t0 + ALARM_FADE);
+      src.stop(t0 + ALARM_FADE + 0.05);
+    } catch (e) {
+      try { src.stop(); } catch (e2) { /* already stopped */ }
+    }
+  }
+
+  function setCritical(on) {
+    if (on === criticalActive) { return; }
+    criticalActive = on;
+    document.body.classList.toggle("critical", on);
+    if (!on) { stopAlarm(); }
+  }
+
+  function pulseFeed() {
+    var feed = $("feed");
+    if (!feed) { return; }
+    feed.classList.remove("pulse");
+    void feed.offsetWidth;                    // restart the animation
+    feed.classList.add("pulse");
+  }
+
+  function fireAlert() {
+    pulseFeed();
+    if (soundOn) { playChime(); }
+    window.dispatchEvent(new CustomEvent("drowsy-alert", { detail: { sound: soundOn } }));
+  }
+
+  function updateAlert(state, prob) {
+    var now = Date.now() / 1000;
+    var p = (typeof prob === "number") ? prob : null;
+
+    // escalate with hysteresis: trigger at ALARM_THRESHOLD, release lower
+    setCritical(p !== null &&
+      (criticalActive ? p >= ALARM_RELEASE : p >= ALARM_THRESHOLD));
+
+    if (criticalActive) {
+      if (soundOn) { startAlarm(); }
+      if (!alarmUnavailable) {
+        // the looping alarm stands in for the chime; keep the chime's own
+        // timers fresh so it does not fire the instant the alarm stops
+        wasDrowsy = true;
+        lastAlertAt = now;
+        return;
+      }
+      // no alarm file — fall through so the ordinary chime still sounds
+    }
+
+    if (state !== "drowsy") { wasDrowsy = false; return; }
+    var entering = !wasDrowsy;
+    wasDrowsy = true;
+    if (now - lastAlertAt < CHIME_COOLDOWN_SECONDS) { return; }
+    if (entering || now - lastAlertAt >= CHIME_REPEAT_SECONDS) {
+      lastAlertAt = now;
+      fireAlert();
+    }
+  }
+
+  function syncSoundButton() {
+    var btn = $("sound");
+    if (!btn) { return; }
+    btn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    if (soundOn && audioBlocked) {
+      btn.textContent = "Sound blocked";
+      btn.title = "Your browser blocks audio until you interact with the page — click anywhere.";
+    } else {
+      btn.textContent = soundOn ? "Sound on" : "Sound off";
+      btn.title = "Chime when drowsiness is detected";
+    }
+  }
+
+  function setSound(on, preview) {
+    soundOn = on;
+    prefWrite(on);
+    audioBlocked = false;
+    syncSoundButton();
+    if (!on) { stopAlarm(); }
+    if (on) {
+      if (criticalActive) { startAlarm(); }
+      var ctx = makeContext();
+      if (ctx && ctx.state === "suspended") { ctx.resume().catch(function () {}); }
+      // wait for the sound to decode so the preview is the real alert,
+      // then play it — this both confirms it works and unlocks audio
+      if (preview) { ensureSample(ctx).then(function () { playChime(); }); }
+    }
+  }
+
+  // Browsers block audio until the user interacts with the page, so a
+  // remembered "on" stays silent until the first click or key press.
+  function unlock() {
+    if (soundOn && audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().then(function () {
+        audioBlocked = false;
+        syncSoundButton();
+      }).catch(function () {});
+    }
+  }
+  document.addEventListener("click", unlock);
+  document.addEventListener("keydown", unlock);
+
+  $("sound").addEventListener("click", function () { setSound(!soundOn, true); });
+  setSound(prefRead(), false);
+
+  function render(d) {
+    var colour = COLORS[d.state] || COLORS.waiting;
+    document.documentElement.style.setProperty("--state", colour);
+    updateAlert(d.state, d.prob);
+
+    setText("stateWord", criticalActive ? "WAKE UP" : (WORDS[d.state] || "—"));
+    setText("stateNote", note(d));
+    setText("probText", d.prob === null ? "—" : d.prob.toFixed(2));
+    $("arc").setAttribute("stroke-dasharray",
+      (CIRC * (d.prob === null ? 0 : d.prob)).toFixed(1) + " " + CIRC.toFixed(1));
+
+    setText("clock", fmtClock(d.uptime || 0));
+    setText("fps", (d.fps || 0).toFixed(0) + " fps");
+    setText("fpsTag", (d.fps || 0).toFixed(0) + " FPS");
+    setText("faceTag", d.face ? "FACE LOCKED" : "NO FACE");
+    setText("windowChip", Math.round(d.window_seconds) + "s window" +
+            (d.smooth > 1 ? " · smooth " + d.smooth : ""));
+    setText("modelChip", d.model_name + " · thr " + d.threshold);
+    setText("thrText", "threshold " + d.threshold);
+
+    var camOk = d.camera_ok && !d.error;
+    $("camDot").style.background = camOk ? COLORS.alert : COLORS.drowsy;
+    setText("camText", camOk ? "Camera live" : "Camera offline");
+
+    var banner = $("banner");
+    if (d.error) { banner.textContent = d.error; banner.classList.add("show"); }
+    else { banner.classList.remove("show"); }
+
+    var m = d.metrics || {};
+    var dash = function (v, digits, suffix) {
+      return (v === null || v === undefined) ? "—" : v.toFixed(digits) + (suffix || "");
+    };
+    setText("m-ear", dash(m.ear, 2));
+    setText("m-perclos", m.perclos === null || m.perclos === undefined
+            ? "—" : Math.round(m.perclos * 100) + "%");
+    setText("m-blink", m.blink_rate === null || m.blink_rate === undefined
+            ? "—" : m.blink_rate.toFixed(0) + "/min");
+    setText("m-dur", dash(m.blink_duration, 2, "s"));
+    setText("m-mar", dash(m.mar, 2));
+    setText("m-pitch", m.pitch === null || m.pitch === undefined
+            ? "—" : (m.pitch > 0 ? "+" : "") + m.pitch.toFixed(0) + "°");
+    setText("s-mar", m.yawning ? "yawn detected" : "mouth opening");
+    setText("s-pitch", m.drooping ? "drooping" : "from neutral");
+
+    drawTrace(d.trace, d.threshold);
+  }
+
+  var ws = null, retry = null;
+  function connect() {
+    var proto = location.protocol === "https:" ? "wss:" : "ws:";
+    ws = new WebSocket(proto + "//" + location.host + "/ws/metrics");
+    ws.onmessage = function (ev) {
+      try { render(JSON.parse(ev.data)); } catch (e) { /* ignore a bad frame */ }
+    };
+    ws.onclose = function () {
+      setCritical(false);          // no data: never leave the alarm sounding
+      setText("camText", "Reconnecting…");
+      $("camDot").style.background = COLORS.watch;
+      clearTimeout(retry);
+      retry = setTimeout(connect, 1500);
+    };
+    ws.onerror = function () { if (ws) { ws.close(); } };
+  }
+  connect();
+
+  // if the MJPEG stream stalls (server restart), reload it
+  $("video").addEventListener("error", function () {
+    var img = $("video");
+    setTimeout(function () { img.src = "/video_feed?t=" + Date.now(); }, 1500);
+  });
+
+  $("recal").addEventListener("click", function () {
+    fetch("/recalibrate", { method: "POST" }).catch(function () {});
+  });
+})();
+</script>
+</body>
+</html>
